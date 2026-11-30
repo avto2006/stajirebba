@@ -1,134 +1,110 @@
-import React, { useState, useEffect } from 'react';
-import { Student, AnnouncementData, BroadcastHistoryItem, SentMessage } from './types';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Session, User } from '@supabase/supabase-js';
 import {
-  INITIAL_STUDENTS,
-  DEFAULT_ANNOUNCEMENT_KA,
-  DEFAULT_ANNOUNCEMENT_EN,
-} from './mockData';
+  AnnouncementData,
+  BroadcastHistoryItem,
+  Campaign,
+  NotificationLog,
+  SentMessage,
+  Student,
+  TrackType,
+  GradeType,
+} from './types';
+import { DEFAULT_ANNOUNCEMENT_KA, DEFAULT_ANNOUNCEMENT_EN } from './mockData';
 import { Language, translations } from './translations';
-import { renderTemplate, getStudentDisplayName, georgianToLatin, formatSentAt } from './utils';
+import { getStudentDisplayName, georgianToLatin, formatSentAt } from './utils';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Header } from './components/Header';
 import { KpiBar } from './components/KpiBar';
 import { StudentList } from './components/StudentList';
 import { StudentModal } from './components/StudentModal';
 import { AnnouncementForm } from './components/AnnouncementForm';
 import { HistoryExport } from './components/HistoryExport';
-import { CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Login } from './components/Login';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 
-const STORAGE_KEY_STUDENTS = 'ala_students_v2';
-const STORAGE_KEY_ANNOUNCEMENTS = 'ala_announcements_v2';
-const STORAGE_KEY_HISTORY = 'ala_history_v2';
 const STORAGE_KEY_THEME = 'ala_theme_v1';
 const STORAGE_KEY_LANG = 'ala_lang_v1';
 
+interface Profile {
+  id: string;
+  email: string;
+  full_name: string | null;
+  role: 'admin' | 'organizer';
+}
+
+interface DatabaseStudent {
+  id: string;
+  full_name: string;
+  grade_or_track: string;
+  email: string;
+  phone: string | null;
+  telegram_chat_id: string | null;
+}
+
+const withTimeout = async <T,>(promise: PromiseLike<T>, ms = 12000): Promise<T> =>
+  Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) =>
+      window.setTimeout(() => reject(new Error('Supabase request timed out.')), ms),
+    ),
+  ]);
+
+const clearLegacyDemoKeys = () => {
+  try {
+    Object.keys(localStorage).forEach((key) => {
+      if (
+        key.startsWith('ala_') ||
+        key.startsWith('demo_') ||
+        key === 'organizerMode' ||
+        key === 'guestSession'
+      ) {
+        localStorage.removeItem(key);
+      }
+    });
+  } catch {
+    // Storage can be unavailable; authentication state is still cleared in React.
+  }
+};
+
 export const App: React.FC = () => {
-  // Theme state: 'light' | 'dark'
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       const savedTheme = localStorage.getItem(STORAGE_KEY_THEME);
       if (savedTheme === 'light' || savedTheme === 'dark') return savedTheme;
       if (window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
     } catch {
-      // fallback
+      // Theme preference is optional.
     }
     return 'light';
   });
 
-  // Language state: 'ka' | 'en'
   const [lang, setLang] = useState<Language>(() => {
     try {
       const savedLang = localStorage.getItem(STORAGE_KEY_LANG);
       if (savedLang === 'ka' || savedLang === 'en') return savedLang;
     } catch {
-      // fallback
+      // Language preference is optional.
     }
     return 'ka';
   });
 
-  const t = translations[lang];
+  const [session, setSession] = useState<Session | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [dataError, setDataError] = useState<string | null>(null);
 
-  // Apply dark mode class to html element
-  useEffect(() => {
-    try {
-      if (theme === 'dark') {
-        document.documentElement.classList.add('dark');
-      } else {
-        document.documentElement.classList.remove('dark');
-      }
-      localStorage.setItem(STORAGE_KEY_THEME, theme);
-    } catch (e) {
-      console.error(e);
-    }
-  }, [theme]);
-
-  // Sync Language and document.title
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_LANG, lang);
-      document.documentElement.lang = lang;
-      document.title = t.pageTitle;
-    } catch (e) {
-      console.error(e);
-    }
-  }, [lang, t.pageTitle]);
-
-  // Students state with localStorage persistence
-  const [students, setStudents] = useState<Student[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_STUDENTS);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // fallback
-    }
-    return INITIAL_STUDENTS;
+  const [students, setStudents] = useState<Student[]>([]);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [notificationLogs, setNotificationLogs] = useState<NotificationLog[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [announcements, setAnnouncements] = useState<{ ka: AnnouncementData; en: AnnouncementData }>({
+    ka: DEFAULT_ANNOUNCEMENT_KA,
+    en: DEFAULT_ANNOUNCEMENT_EN,
   });
-
-  // Selected student IDs (default to all initially)
-  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    INITIAL_STUDENTS.map((s) => s.id)
-  );
-
-  // Language-specific Announcement state with localStorage persistence
-  const [announcements, setAnnouncements] = useState<{
-    ka: AnnouncementData;
-    en: AnnouncementData;
-  }>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_ANNOUNCEMENTS);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.ka && (parsed.ka.location.includes('რუსთაველის') || parsed.ka.location.includes('Rustaveli'))) {
-          parsed.ka.location = 'სამრეკლოს ქუჩა 26, Tbilisi, Georgia';
-        }
-        if (parsed.en && (parsed.en.location.includes('Rustaveli') || parsed.en.location.includes('რუსთაველის'))) {
-          parsed.en.location = 'სამრეკლოს ქუჩა 26, Tbilisi, Georgia';
-        }
-        return parsed;
-      }
-    } catch {
-      // fallback
-    }
-    return {
-      ka: DEFAULT_ANNOUNCEMENT_KA,
-      en: DEFAULT_ANNOUNCEMENT_EN,
-    };
-  });
-
-  // Broadcast History state with localStorage persistence
-  const [history, setHistory] = useState<BroadcastHistoryItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_HISTORY);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // fallback
-    }
-    return [];
-  });
-
-  // UI States
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
   const [toastNotification, setToastNotification] = useState<{
@@ -136,125 +112,314 @@ export const App: React.FC = () => {
     message: string;
   } | null>(null);
 
-  // Sync Students to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_STUDENTS, JSON.stringify(students));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [students]);
-
-  // Sync Announcements to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_ANNOUNCEMENTS, JSON.stringify(announcements));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [announcements]);
-
-  // Sync History to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(history));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [history]);
-
-  // Toast auto-clear
-  useEffect(() => {
-    if (toastNotification) {
-      const timer = setTimeout(() => {
-        setToastNotification(null);
-      }, 4000);
-      return () => clearTimeout(timer);
-    }
-  }, [toastNotification]);
-
-  // Scroll helper
-  const handleScrollTo = (sectionId: string) => {
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
-  const handleToggleTheme = () => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  };
-
-  const handleToggleLang = () => {
-    setLang((prev) => (prev === 'ka' ? 'en' : 'ka'));
-  };
-
-  // Active announcement according to selected language
+  const t = translations[lang];
   const currentAnnouncement = announcements[lang];
 
-  const handleAnnouncementChange = (updated: AnnouncementData) => {
-    setAnnouncements((prev) => ({
-      ...prev,
-      [lang]: updated,
-    }));
-  };
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem(STORAGE_KEY_THEME, theme);
+    } catch {
+      // Theme persistence is optional.
+    }
+  }, [theme]);
 
-  // Handlers for Students
-  const handleToggleSelect = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
-    );
-    if (warningMessage) setWarningMessage(null);
-  };
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_LANG, lang);
+      document.documentElement.lang = lang;
+    } catch {
+      // Language persistence is optional.
+    }
+    document.title = t.pageTitle;
+  }, [lang, t.pageTitle]);
 
-  const handleSelectAll = (ids: string[]) => {
-    setSelectedIds(ids);
-    if (warningMessage) setWarningMessage(null);
-  };
+  useEffect(() => {
+    if (!toastNotification) return;
+    const timer = window.setTimeout(() => setToastNotification(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toastNotification]);
 
-  const handleDeselectAll = () => {
+  const clearAuthenticatedState = useCallback(() => {
+    setSession(null);
+    setUser(null);
+    setProfile(null);
+    setStudents([]);
+    setCampaigns([]);
+    setNotificationLogs([]);
     setSelectedIds([]);
-  };
+    setIsModalOpen(false);
+    setWarningMessage(null);
+    setToastNotification(null);
+    setDataError(null);
+    setAuthError(null);
+  }, []);
 
-  const handleAddStudent = (newStudentData: Omit<Student, 'id'>) => {
-    const fnEn = newStudentData.firstNameEn || georgianToLatin(newStudentData.firstName);
-    const lnEn = newStudentData.lastNameEn || georgianToLatin(newStudentData.lastName);
+  const loadData = useCallback(async (userId: string) => {
+    setDataLoading(true);
+    setDataError(null);
 
-    const newStudent: Student = {
-      ...newStudentData,
-      firstNameEn: fnEn,
-      lastNameEn: lnEn,
-      id: `std-${Date.now()}`,
+    try {
+      const [profileResult, studentsResult, campaignsResult, logsResult] = await Promise.all([
+        withTimeout(supabase.from('profiles').select('id,email,full_name,role').eq('id', userId).maybeSingle()),
+        withTimeout(supabase.from('students').select('*').order('created_at', { ascending: true })),
+        withTimeout(supabase.from('campaigns').select('*').order('created_at', { ascending: false })),
+        withTimeout(supabase.from('notification_logs').select('*').order('sent_at', { ascending: false })),
+      ]);
+
+      if (profileResult.error) throw profileResult.error;
+      if (!profileResult.data) {
+        throw new Error('No profile found for this authenticated user.');
+      }
+
+      const fetchedProfile = profileResult.data as Profile;
+      if (fetchedProfile.role !== 'admin' && fetchedProfile.role !== 'organizer') {
+        throw new Error('This account has no valid application role.');
+      }
+      setProfile(fetchedProfile);
+
+      const tableErrors: string[] = [];
+      if (studentsResult.error) tableErrors.push(studentsResult.error.message);
+      if (campaignsResult.error) tableErrors.push(campaignsResult.error.message);
+      if (logsResult.error) tableErrors.push(logsResult.error.message);
+
+      const fetchedStudents = (studentsResult.data ?? []) as DatabaseStudent[];
+      const mappedStudents: Student[] = fetchedStudents.map((row) => {
+        const nameParts = (row.full_name || '').trim().split(/\s+/);
+        const firstName = nameParts.shift() || '';
+        const lastName = nameParts.join(' ');
+        const gradeMatch = row.grade_or_track.match(/(\d+)/);
+        const grade = (gradeMatch ? Number(gradeMatch[1]) : 10) as GradeType;
+        const track: TrackType =
+          row.grade_or_track.includes('Exchange') ||
+          row.grade_or_track.includes('გაცვლითი')
+            ? 'გაცვლითი პროგრამები'
+            : 'კინგსის ტიპის ოლიმპიადა';
+
+        return {
+          id: row.id,
+          firstName,
+          lastName,
+          firstNameEn: georgianToLatin(firstName),
+          lastNameEn: georgianToLatin(lastName),
+          grade: grade >= 8 && grade <= 12 ? grade : 10,
+          track,
+          contact: row.email || row.phone || row.telegram_chat_id || '',
+          email: row.email,
+          phone: row.phone ?? undefined,
+          telegram_chat_id: row.telegram_chat_id ?? undefined,
+        };
+      });
+
+      setStudents(mappedStudents);
+      setSelectedIds([]);
+      setCampaigns((campaignsResult.data ?? []) as Campaign[]);
+      setNotificationLogs((logsResult.data ?? []) as NotificationLog[]);
+
+      if (tableErrors.length > 0) {
+        setDataError(`Some data could not be loaded: ${tableErrors.join('; ')}`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load Supabase data.';
+      setProfile(null);
+      setStudents([]);
+      setCampaigns([]);
+      setNotificationLogs([]);
+      setDataError(message);
+      setAuthError(message);
+    } finally {
+      setDataLoading(false);
+    }
+  }, []);
+
+  const applySession = useCallback(async (nextSession: Session | null) => {
+    if (!nextSession?.user) {
+      clearAuthenticatedState();
+      setAuthLoading(false);
+      return;
+    }
+
+    setSession(nextSession);
+    setUser(nextSession.user);
+    setAuthError(null);
+    await loadData(nextSession.user.id);
+    setAuthLoading(false);
+  }, [clearAuthenticatedState, loadData]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    if (!isSupabaseConfigured) {
+      setAuthLoading(false);
+      setAuthError('Supabase environment variables are not configured.');
+    }
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted) void applySession(data.session);
+    }).catch(() => {
+      if (mounted) {
+        clearAuthenticatedState();
+        setAuthError('Unable to verify your authenticated session.');
+        setAuthLoading(false);
+      }
+    });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (mounted) void applySession(nextSession);
+    });
+
+    return () => {
+      mounted = false;
+      authListener.subscription.unsubscribe();
     };
-    setStudents((prev) => [newStudent, ...prev]);
-    setSelectedIds((prev) => [newStudent.id, ...prev]);
-    const names = getStudentDisplayName(newStudent, lang);
-    setToastNotification({ type: 'success', message: t.studentAdded(names.fullName) });
+  }, [applySession, clearAuthenticatedState]);
+
+  const handleSignOut = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch (error) {
+      console.error('Sign out failed:', error);
+    } finally {
+      clearLegacyDemoKeys();
+      clearAuthenticatedState();
+    }
   };
 
-  const handleDeleteStudent = (id: string) => {
-    setStudents((prev) => prev.filter((s) => s.id !== id));
-    setSelectedIds((prev) => prev.filter((i) => i !== id));
-    setToastNotification({ type: 'success', message: t.studentDeleted });
+  const handleScrollTo = (sectionId: string) => {
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleToggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  const handleToggleLang = () => setLang((prev) => (prev === 'ka' ? 'en' : 'ka'));
+
+  const handleAnnouncementChange = (updated: AnnouncementData) => {
+    setAnnouncements((prev) => ({ ...prev, [lang]: updated }));
+  };
+
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((prev) => prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]);
+    setWarningMessage(null);
+  };
+
+  const handleSelectAll = (ids: string[]) => setSelectedIds(ids);
+  const handleDeselectAll = () => setSelectedIds([]);
+
+  const handleAddStudent = async (newStudentData: Omit<Student, 'id'>) => {
+    if (profile?.role !== 'admin') {
+      setToastNotification({ type: 'warning', message: lang === 'ka' ? 'მხოლოდ ადმინს შეუძლია სტუდენტის დამატება.' : 'Only Admins can add students.' });
+      return;
+    }
+
+    const fullName = `${newStudentData.firstName} ${newStudentData.lastName}`.trim();
+    const isEmail = newStudentData.contact.includes('@');
+    try {
+      const { data, error } = await supabase
+        .from('students')
+        .insert({
+          full_name: fullName,
+          grade_or_track: `${newStudentData.track} - Grade ${newStudentData.grade}`,
+          email: isEmail ? newStudentData.contact : '',
+          phone: isEmail ? null : newStudentData.contact,
+          telegram_chat_id: null,
+        })
+        .select('*')
+        .single();
+
+      if (error) throw error;
+
+      const newStudent: Student = {
+        ...newStudentData,
+        id: data.id,
+        firstNameEn: newStudentData.firstNameEn || georgianToLatin(newStudentData.firstName),
+        lastNameEn: newStudentData.lastNameEn || georgianToLatin(newStudentData.lastName),
+        contact: newStudentData.contact,
+      };
+      setStudents((prev) => [newStudent, ...prev]);
+      setSelectedIds((prev) => [newStudent.id, ...prev]);
+      const names = getStudentDisplayName(newStudent, lang);
+      setToastNotification({ type: 'success', message: t.studentAdded(names.fullName) });
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Unable to add student.');
+      setToastNotification({ type: 'warning', message: lang === 'ka' ? 'სტუდენტის დამატება ვერ მოხერხდა.' : 'Unable to add student.' });
+    }
+  };
+
+  const handleDeleteStudent = async (id: string) => {
+    if (profile?.role !== 'admin') {
+      setToastNotification({ type: 'warning', message: lang === 'ka' ? 'მხოლოდ ადმინს შეუძლია სტუდენტის წაშლა.' : 'Only Admins can delete students.' });
+      return;
+    }
+
+    try {
+      const { error } = await supabase.from('students').delete().eq('id', id);
+      if (error) throw error;
+      setStudents((prev) => prev.filter((student) => student.id !== id));
+      setSelectedIds((prev) => prev.filter((item) => item !== id));
+      setToastNotification({ type: 'success', message: t.studentDeleted });
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Unable to delete student.');
+      setToastNotification({ type: 'warning', message: lang === 'ka' ? 'სტუდენტის წაშლა ვერ მოხერხდა.' : 'Unable to delete student.' });
+    }
   };
 
   const handleResetData = () => {
     if (window.confirm(t.resetConfirm)) {
-      setStudents(INITIAL_STUDENTS);
-      setSelectedIds(INITIAL_STUDENTS.map((s) => s.id));
-      setAnnouncements({
-        ka: DEFAULT_ANNOUNCEMENT_KA,
-        en: DEFAULT_ANNOUNCEMENT_EN,
-      });
-      setToastNotification({ type: 'success', message: t.demoDataRestored });
+      if (user) void loadData(user.id);
     }
   };
 
-  // Selected Student Objects
-  const selectedStudents = students.filter((s) => selectedIds.includes(s.id));
+  const selectedStudents = students.filter((student) => selectedIds.includes(student.id));
 
-  // Handler for Sending Broadcast
+  const history = useMemo<BroadcastHistoryItem[]>(() => {
+    return campaigns.map((campaign) => {
+      const campaignLogs = notificationLogs.filter((log) => log.campaign_id === campaign.id);
+      const messages: SentMessage[] = campaignLogs.map((log) => {
+        const student = students.find((item) => item.id === log.student_id);
+        return {
+          studentId: log.student_id,
+          studentName: log.student_name,
+          studentNameEn: student ? getStudentDisplayName(student, 'en').fullName : log.student_name,
+          grade: student?.grade ?? 10,
+          track: student?.track ?? 'კინგსის ტიპის ოლიმპიადა',
+          contact: log.recipient_contact,
+          renderedText: log.rendered_message,
+          status: log.status,
+          errorMessage: log.error_message,
+          channel: log.channel,
+        };
+      });
+
+      return {
+        id: campaign.id,
+        eventName: campaign.title,
+        sentAt: campaign.created_at ? formatSentAt(new Date(campaign.created_at)) : '',
+        recipientCount: campaign.recipient_ids?.length ?? messages.length,
+        status: campaign.status,
+        messages,
+        announcementData: {
+          eventName: campaign.title,
+          date: '',
+          time: '',
+          location: '',
+          template: campaign.message_template,
+          channel: campaign.channel,
+        },
+        campaignStatus: campaign.status,
+        channel: campaign.channel,
+      };
+    });
+  }, [campaigns, notificationLogs, students]);
+
   const handleSend = () => {
+    if (profile?.role !== 'admin') {
+      setToastNotification({
+        type: 'warning',
+        message: lang === 'ka'
+          ? 'მასობრივი ანონსის დამტკიცება მხოლოდ ადმინისთვის'
+          : 'Only Admins can approve and send announcements',
+      });
+      return;
+    }
     if (selectedStudents.length === 0) {
       setWarningMessage(t.sendWarningZero);
       setToastNotification({ type: 'warning', message: t.sendWarningZero });
@@ -271,87 +436,57 @@ export const App: React.FC = () => {
       return;
     }
 
-    const formattedSentAt = formatSentAt(new Date());
-
-    const renderedMessages: SentMessage[] = selectedStudents.map((student) => {
-      const namesGeo = getStudentDisplayName(student, 'ka');
-      const namesEn = getStudentDisplayName(student, 'en');
-
-      return {
-        studentId: student.id,
-        studentName: namesGeo.fullName,
-        studentNameEn: namesEn.fullName,
-        grade: student.grade,
-        track: student.track,
-        contact: student.contact,
-        renderedText: renderTemplate(currentAnnouncement.template, student, currentAnnouncement, lang),
-      };
-    });
-
-    const newHistoryItem: BroadcastHistoryItem = {
-      id: `bc-${Date.now()}`,
-      eventName:
-        currentAnnouncement.eventName ||
-        (lang === 'ka' ? 'ახალგაზრდული ღონისძიება' : 'Youth Event'),
-      sentAt: formattedSentAt,
-      recipientCount: selectedStudents.length,
-      status: 'წარმატებით გაიგზავნა',
-      messages: renderedMessages,
-      announcementData: { ...currentAnnouncement },
-    };
-
-    setHistory((prev) => [newHistoryItem, ...prev]);
-    setWarningMessage(null);
     setToastNotification({
       type: 'success',
       message: t.broadcastSuccess(selectedStudents.length),
     });
-
-    // Smoothly scroll down to History and Export
-    setTimeout(() => {
-      handleScrollTo('history-section');
-    }, 150);
   };
 
   const handleClearHistory = () => {
     if (window.confirm(t.clearHistoryConfirm)) {
-      setHistory([]);
+      setCampaigns([]);
+      setNotificationLogs([]);
       setToastNotification({ type: 'success', message: t.historyCleared });
     }
   };
 
   const handleDeleteHistoryItem = (id: string) => {
-    setHistory((prev) => prev.filter((h) => h.id !== id));
+    setCampaigns((prev) => prev.filter((item) => item.id !== id));
+    setNotificationLogs((prev) => prev.filter((item) => item.campaign_id !== id));
     setToastNotification({ type: 'success', message: t.historyItemDeleted });
   };
 
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-slate-950">
+        <div className="flex flex-col items-center gap-3 text-slate-600 dark:text-slate-300">
+          <div className="w-10 h-10 rounded-full border-4 border-slate-300 border-t-blue-600 animate-spin" />
+          <p className="text-sm font-semibold">{lang === 'ka' ? 'სესიის შემოწმება...' : 'Checking session...'}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session || !user || !profile) {
+    return <Login lang={lang} authMessage={authError} />;
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-100/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors duration-200">
-      {/* Toast Notification Alert (Success & Warning) */}
       {toastNotification && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl border animate-in fade-in slide-in-from-bottom-4 duration-300 ${
-            toastNotification.type === 'warning'
-              ? 'bg-amber-950/90 text-amber-100 border-amber-600/80 backdrop-blur-md'
-              : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-800 dark:border-slate-100'
-          }`}
-        >
-          {toastNotification.type === 'warning' ? (
-            <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-5 h-5 text-emerald-400 dark:text-emerald-600 flex-shrink-0" />
-          )}
+        <div className={`fixed bottom-5 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl border ${
+          toastNotification.type === 'warning'
+            ? 'bg-amber-950/90 text-amber-100 border-amber-600/80'
+            : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-800 dark:border-slate-100'
+        }`}>
+          {toastNotification.type === 'warning'
+            ? <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0" />
+            : <CheckCircle2 className="w-5 h-5 text-emerald-400 dark:text-emerald-600 flex-shrink-0" />}
           <span className="text-xs sm:text-sm font-semibold">{toastNotification.message}</span>
-          <button
-            onClick={() => setToastNotification(null)}
-            className="ml-2 text-xs font-bold opacity-70 hover:opacity-100"
-          >
-            ✕
-          </button>
+          <button onClick={() => setToastNotification(null)} className="ml-2 text-xs font-bold opacity-70">✕</button>
         </div>
       )}
 
-      {/* Global Header */}
       <Header
         totalStudents={students.length}
         selectedCount={selectedIds.length}
@@ -362,68 +497,90 @@ export const App: React.FC = () => {
         onToggleLang={handleToggleLang}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        userRole={profile.role}
+        userEmail={profile.email || user.email}
+        onLogout={handleSignOut}
       />
 
-      {/* Main Single Screen Workspace Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
-        {/* Compact Real-Time KPI Stats Bar */}
-        <KpiBar
-          totalStudents={students.length}
-          selectedRecipients={selectedIds.length}
-          sentCampaigns={history.length}
-          lang={lang}
-          onScrollTo={handleScrollTo}
-        />
-
-        {/* Row 1: Students & Announcement/LivePreview (side by side) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Section 1: Students (5 cols) */}
-          <section id="students-section" className="lg:col-span-5 scroll-mt-24">
-            <StudentList
-              students={students}
-              selectedIds={selectedIds}
-              onToggleSelect={handleToggleSelect}
-              onSelectAll={handleSelectAll}
-              onDeselectAll={handleDeselectAll}
-              onDeleteStudent={handleDeleteStudent}
-              onOpenAddModal={() => setIsModalOpen(true)}
-              onResetData={handleResetData}
-              lang={lang}
-            />
-          </section>
-
-          {/* Section 2: Announcement & Live Preview (7 cols) */}
-          <section id="announcement-section" className="lg:col-span-7 scroll-mt-24">
-            <AnnouncementForm
-              announcement={currentAnnouncement}
-              onChange={handleAnnouncementChange}
-              selectedStudents={selectedStudents}
-              onSend={handleSend}
-              warningMessage={warningMessage}
-              setWarningMessage={setWarningMessage}
-              lang={lang}
-            />
-          </section>
-        </div>
-
-        {/* Section 3: History & Export */}
-        <section id="history-section" className="scroll-mt-24 pt-2">
-          <div className="flex items-center gap-2 mb-4">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-600 dark:bg-blue-400"></span>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              {t.historyHeading}
-            </h2>
+        {dataError && (
+          <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <span>{dataError}</span>
           </div>
-          <HistoryExport
-            history={history}
-            onClearHistory={handleClearHistory}
-            onDeleteHistoryItem={handleDeleteHistoryItem}
-            lang={lang}
-          />
-        </section>
+        )}
+
+        {dataLoading ? (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 flex items-center justify-center gap-3">
+            <div className="w-6 h-6 rounded-full border-3 border-slate-300 border-t-blue-600 animate-spin" />
+            <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+              {lang === 'ka' ? 'მონაცემების ჩატვირთვა...' : 'Loading data...'}
+            </span>
+          </div>
+        ) : (
+          <>
+            <KpiBar
+              totalStudents={students.length}
+              selectedRecipients={selectedIds.length}
+              sentCampaigns={campaigns.length}
+              lang={lang}
+              onScrollTo={handleScrollTo}
+            />
+
+            {students.length === 0 && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 text-sm text-slate-500">
+                {lang === 'ka' ? 'სტუდენტების სია ცარიელია.' : 'There are no students.'}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <section id="students-section" className="lg:col-span-5 scroll-mt-24">
+                <StudentList
+                  students={students}
+                  selectedIds={selectedIds}
+                  onToggleSelect={handleToggleSelect}
+                  onSelectAll={handleSelectAll}
+                  onDeselectAll={handleDeselectAll}
+                  onDeleteStudent={handleDeleteStudent}
+                  onOpenAddModal={() => {
+                    if (profile.role === 'admin') setIsModalOpen(true);
+                  }}
+                  onResetData={handleResetData}
+                  lang={lang}
+                  userRole={profile.role}
+                />
+              </section>
+
+              <section id="announcement-section" className="lg:col-span-7 scroll-mt-24">
+                <AnnouncementForm
+                  announcement={currentAnnouncement}
+                  onChange={handleAnnouncementChange}
+                  selectedStudents={selectedStudents}
+                  onSend={handleSend}
+                  warningMessage={warningMessage}
+                  setWarningMessage={setWarningMessage}
+                  lang={lang}
+                  userRole={profile.role}
+                />
+              </section>
+            </div>
+
+            <section id="history-section" className="scroll-mt-24 pt-2">
+              <div className="flex items-center gap-2 mb-4">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-600 dark:bg-blue-400" />
+                <h2 className="text-lg font-bold">{t.historyHeading}</h2>
+              </div>
+              <HistoryExport
+                history={history}
+                onClearHistory={handleClearHistory}
+                onDeleteHistoryItem={handleDeleteHistoryItem}
+                lang={lang}
+              />
+            </section>
+          </>
+        )}
       </main>
 
-      {/* Modal for adding a new student */}
       <StudentModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
@@ -431,8 +588,7 @@ export const App: React.FC = () => {
         lang={lang}
       />
 
-      {/* Footer */}
-      <footer className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 py-5 px-6 text-center text-xs text-slate-500 dark:text-slate-400 transition-colors duration-200">
+      <footer className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 py-5 px-6 text-center text-xs text-slate-500 dark:text-slate-400">
         <p>{t.footerCopyright}</p>
       </footer>
     </div>

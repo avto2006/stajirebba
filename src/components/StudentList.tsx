@@ -26,6 +26,7 @@ interface StudentListProps {
   onOpenAddModal: () => void;
   onResetData: () => void;
   lang: Language;
+  userRole: 'admin' | 'organizer';
 }
 
 export const StudentList: React.FC<StudentListProps> = ({
@@ -38,6 +39,7 @@ export const StudentList: React.FC<StudentListProps> = ({
   onOpenAddModal,
   onResetData,
   lang,
+  userRole,
 }) => {
   const t = translations[lang];
   const [searchQuery, setSearchQuery] = useState('');
@@ -135,13 +137,15 @@ export const StudentList: React.FC<StudentListProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={onOpenAddModal}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs transition-all"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>{t.addButton}</span>
-            </button>
+            {userRole === 'admin' && (
+              <button
+                onClick={onOpenAddModal}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs transition-all"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{t.addButton}</span>
+              </button>
+            )}
             <button
               onClick={onResetData}
               title={t.navReset}
@@ -317,18 +321,20 @@ export const StudentList: React.FC<StudentListProps> = ({
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteStudent(student.id);
-                    }}
-                    title={t.deleteStudentTooltip}
-                    className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                {userRole === 'admin' && (
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteStudent(student.id);
+                      }}
+                      title={t.deleteStudentTooltip}
+                      className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })

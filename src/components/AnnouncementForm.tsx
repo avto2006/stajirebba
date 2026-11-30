@@ -27,6 +27,7 @@ interface AnnouncementFormProps {
   warningMessage: string | null;
   setWarningMessage: (msg: string | null) => void;
   lang: Language;
+  userRole: 'admin' | 'organizer';
 }
 
 export const AnnouncementForm: React.FC<AnnouncementFormProps> = ({
@@ -37,6 +38,7 @@ export const AnnouncementForm: React.FC<AnnouncementFormProps> = ({
   warningMessage,
   setWarningMessage,
   lang,
+  userRole,
 }) => {
   const t = translations[lang];
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -456,14 +458,23 @@ export const AnnouncementForm: React.FC<AnnouncementFormProps> = ({
 
           <button
             onClick={handleSendClick}
+            disabled={userRole !== 'admin'}
             className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all shadow-md ${
-              selectedStudents.length > 0
+              userRole !== 'admin'
+                ? 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+              : selectedStudents.length > 0
                 ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-blue-500/25 active:scale-95'
                 : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-pointer hover:bg-slate-300 dark:hover:bg-slate-600'
             }`}
           >
-            <Send className="w-4 h-4" />
-            <span>{t.sendButton(selectedStudents.length)}</span>
+            {userRole === 'admin' ? <Send className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+            <span>
+              {userRole === 'admin'
+                ? t.sendButton(selectedStudents.length)
+                : lang === 'ka'
+                  ? 'მასობრივი ანონსის დამტკიცება მხოლოდ ადმინისთვის'
+                  : 'Only Admins can approve and send announcements'}
+            </span>
           </button>
         </div>
       </div>

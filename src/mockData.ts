@@ -155,6 +155,7 @@ export const DEFAULT_ANNOUNCEMENT_KA: AnnouncementData = {
   eventName: 'ახალგაზრდული ლიდერობის ფორუმი 2026',
   date: '2026-11-28',
   time: '15:00',
+  channel: 'email',
   location: 'სამრეკლოს ქუჩა 26, Tbilisi, Georgia',
   template: QUICK_TEMPLATES_KA[0].template,
 };
@@ -163,6 +164,7 @@ export const DEFAULT_ANNOUNCEMENT_EN: AnnouncementData = {
   eventName: 'Youth Leadership Forum 2026',
   date: '2026-11-28',
   time: '15:00',
+  channel: 'email',
   location: 'სამრეკლოს ქუჩა 26, Tbilisi, Georgia',
   template: QUICK_TEMPLATES_EN[0].template,
 };

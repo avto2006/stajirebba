@@ -10,9 +10,35 @@ export const translations = {
     navAnnouncement: 'ანონსი & Preview',
     navHistory: 'ისტორია',
     navReset: 'მონაცემების აღდგენა',
-    selected: 'მონიშნული',
-    sent: 'გაგზავნილი',
-    studentsCount: 'მოსწავლე',
+    // Auth & Roles
+    loginTitle: 'სისტემაში შესვლა',
+    loginSubtitle: 'გთხოვთ შეიყვანოთ თქვენი ელ-ფოსტა და პაროლი',
+    emailLabel: 'ელ-ფოსტა',
+    passwordLabel: 'პაროლი',
+    signInButton: 'შესვლა',
+    signOut: 'გასვლა',
+    roleAdmin: 'ადმინისტრატორი',
+    roleOrganizer: 'ორგანიზატორი',
+    loginDemoHint: 'დემო შესვლისთვის გამოიყენეთ Supabase ავტორიზაცია',
+
+    // Channels & SMS
+    channelLabel: 'გაგზავნის არხი',
+    channelEmail: 'ელ-ფოსტა (Primary)',
+    channelTelegram: 'ტელეგრამი (Telegram)',
+    channelSms: 'SMS (სმს)',
+    smsCharCounter: (count: number) => `სიმბოლოები: ${count} / 160`,
+    smsWarning: '⚠️ SMS შეტყობინება აღემატება 160 სიმბოლოს ლიმიტს!',
+
+    // Approvals
+    pendingApprovalsTitle: 'დასადასტურებელი კამპანიები (Pending Approvals)',
+    submitForApproval: 'დასადასტურებლად გაგზავნა',
+    approveAndSend: 'დამტკიცება და გაგზავნა',
+    campaignSubmitted: 'კამპანია გაიგზავნა დასადასტურებლად ორგანიზატორის მიერ.',
+    campaignApprovedAndSent: 'კამპანია დამტკიცდა და წარმატებით გაიგზავნა!',
+    retryButton: 'თავიდან ცდა (Retry)',
+    statusBadgeSent: 'Sent (გაგზავნილია)',
+    statusBadgeFailed: 'Failed (ვერ გაიგზავნა)',
+    errorMessageLabel: 'შეცდომა:',
 
     // KPI Summary
     kpiTotalStudents: 'სულ მოსწავლე',
@@ -103,6 +129,7 @@ export const translations = {
     statusSentBadge: 'გაგზავნილია',
     sentAtLabel: 'გაგზავნის დრო:',
     recipientsLabel: 'ადრესატები:',
+    studentsCount: 'მოსწავლე',
     historySearchPlaceholder: 'ძიება მიმღებთა შეტყობინებებში (სახელი, ნომერი, ტექსტი)...',
     copy: 'კოპირება',
     copied: 'დაკოპირდა!',
@@ -135,9 +162,35 @@ export const translations = {
     navAnnouncement: 'Announcement & Preview',
     navHistory: 'History',
     navReset: 'Reset Data',
-    selected: 'selected',
-    sent: 'sent',
-    studentsCount: 'students',
+    // Auth & Roles
+    loginTitle: 'Sign In to Portal',
+    loginSubtitle: 'Please enter your email and password',
+    emailLabel: 'Email Address',
+    passwordLabel: 'Password',
+    signInButton: 'Sign In',
+    signOut: 'Sign Out',
+    roleAdmin: 'Administrator',
+    roleOrganizer: 'Organizer',
+    loginDemoHint: 'Use Supabase Auth credentials to log in',
+
+    // Channels & SMS
+    channelLabel: 'Delivery Channel',
+    channelEmail: 'Email (Primary)',
+    channelTelegram: 'Telegram',
+    channelSms: 'SMS',
+    smsCharCounter: (count: number) => `Characters: ${count} / 160`,
+    smsWarning: '⚠️ SMS message exceeds the 160-character limit!',
+
+    // Approvals
+    pendingApprovalsTitle: 'Pending Approvals',
+    submitForApproval: 'Submit for Approval',
+    approveAndSend: 'Approve & Send',
+    campaignSubmitted: 'Campaign submitted for approval by organizer.',
+    campaignApprovedAndSent: 'Campaign approved and successfully sent!',
+    retryButton: 'Retry',
+    statusBadgeSent: 'Sent',
+    statusBadgeFailed: 'Failed',
+    errorMessageLabel: 'Error:',
 
     // KPI Summary
     kpiTotalStudents: 'Total Students',
@@ -228,6 +281,7 @@ export const translations = {
     statusSentBadge: 'Sent',
     sentAtLabel: 'Sent At:',
     recipientsLabel: 'Recipients:',
+    studentsCount: 'students',
     historySearchPlaceholder: 'Search sent messages (name, phone, content)...',
     copy: 'Copy',
     copied: 'Copied!',
