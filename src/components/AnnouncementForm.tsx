@@ -28,6 +28,8 @@ interface AnnouncementFormProps {
   setWarningMessage: (msg: string | null) => void;
   lang: Language;
   userRole: 'admin' | 'organizer';
+  channel: 'email' | 'telegram' | 'sms';
+  onChannelChange: (channel: 'email' | 'telegram' | 'sms') => void;
 }
 
 export const AnnouncementForm: React.FC<AnnouncementFormProps> = ({
@@ -39,6 +41,8 @@ export const AnnouncementForm: React.FC<AnnouncementFormProps> = ({
   setWarningMessage,
   lang,
   userRole,
+  channel,
+  onChannelChange,
 }) => {
   const t = translations[lang];
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -446,14 +450,40 @@ export const AnnouncementForm: React.FC<AnnouncementFormProps> = ({
 
         {/* Action Send Footer */}
         <div className="p-4 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="text-xs text-slate-600 dark:text-slate-400">
-            {selectedStudents.length > 0 ? (
-              <span>{t.willSendTo(selectedStudents.length)}</span>
-            ) : (
-              <span className="text-amber-700 dark:text-amber-400 font-medium">
-                {t.pleaseSelectNotice}
-              </span>
-            )}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => onChannelChange('telegram')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  channel === 'telegram'
+                    ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                Telegram
+              </button>
+              <button
+                type="button"
+                onClick={() => onChannelChange('sms')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  channel === 'sms'
+                    ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                SMS / Demo
+              </button>
+            </div>
+            <div className="text-xs text-slate-600 dark:text-slate-400">
+              {selectedStudents.length > 0 ? (
+                <span>{t.willSendTo(selectedStudents.length)}</span>
+              ) : (
+                <span className="text-amber-700 dark:text-amber-400 font-medium">
+                  {t.pleaseSelectNotice}
+                </span>
+              )}
+            </div>
           </div>
 
           <button

@@ -12,7 +12,7 @@ import {
 } from './types';
 import { DEFAULT_ANNOUNCEMENT_KA, DEFAULT_ANNOUNCEMENT_EN } from './mockData';
 import { Language, translations } from './translations';
-import { getStudentDisplayName, georgianToLatin, formatSentAt } from './utils';
+import { getStudentDisplayName, georgianToLatin, formatSentAt, renderTemplate } from './utils';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Header } from './components/Header';
 import { KpiBar } from './components/KpiBar';
@@ -106,6 +106,7 @@ export const App: React.FC = () => {
     en: DEFAULT_ANNOUNCEMENT_EN,
   });
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [channel, setChannel] = useState<'email' | 'telegram' | 'sms'>('telegram');
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
   const [toastNotification, setToastNotification] = useState<{
     type: 'success' | 'warning';
@@ -320,7 +321,7 @@ export const App: React.FC = () => {
           grade_or_track: `${newStudentData.track} - Grade ${newStudentData.grade}`,
           email: isEmail ? newStudentData.contact : '',
           phone: isEmail ? null : newStudentData.contact,
-          telegram_chat_id: null,
+          telegram_chat_id: newStudentData.telegram_chat_id?.trim() || null,
         })
         .select('*')
         .single();
@@ -410,7 +411,7 @@ export const App: React.FC = () => {
     });
   }, [campaigns, notificationLogs, students]);
 
-  const handleSend = () => {
+  const handleSend = async () => {
     if (profile?.role !== 'admin') {
       setToastNotification({
         type: 'warning',
@@ -436,10 +437,102 @@ export const App: React.FC = () => {
       return;
     }
 
-    setToastNotification({
-      type: 'success',
-      message: t.broadcastSuccess(selectedStudents.length),
-    });
+    const renderedMessages: SentMessage[] = selectedStudents.map((student) => ({
+      studentId: student.id,
+      studentName: getStudentDisplayName(student, 'ka').fullName,
+      studentNameEn: getStudentDisplayName(student, 'en').fullName,
+      grade: student.grade,
+      track: student.track,
+      contact: student.telegram_chat_id || student.contact,
+      renderedText: renderTemplate(currentAnnouncement.template, student, currentAnnouncement, lang),
+      channel,
+    }));
+
+    try {
+      const { data: campaign, error: campaignError } = await supabase
+        .from('campaigns')
+        .insert({
+          title: currentAnnouncement.eventName,
+          message_template: currentAnnouncement.template,
+          channel,
+          recipient_ids: selectedStudents.map((student) => student.id),
+          status: 'completed',
+          created_by: user?.id,
+        })
+        .select('*')
+        .single();
+
+      if (campaignError) throw campaignError;
+
+      let deliveredStatuses: Array<{ id: string; status: 'sent' | 'failed'; error?: string }> =
+        renderedMessages.map((message) => ({ id: message.studentId, status: 'sent' }));
+
+      if (channel === 'telegram') {
+        const response = await fetch('/api/send-telegram', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipients: renderedMessages.map((message) => ({
+              id: message.studentId,
+              fullName: message.studentName,
+              telegramChatId: selectedStudents.find((student) => student.id === message.studentId)?.telegram_chat_id,
+              message: message.renderedText,
+            })),
+          }),
+        });
+
+        if (!response.ok) {
+          const errorBody = await response.json() as { error?: string };
+          throw new Error(errorBody.error || 'Telegram delivery request failed');
+        }
+
+        const body = await response.json() as {
+          results: Array<{ id: string; status: 'sent' | 'failed'; error?: string }>;
+        };
+        deliveredStatuses = body.results;
+      }
+
+      const statusById = new Map(deliveredStatuses.map((result) => [result.id, result]));
+      const logs = renderedMessages.map((message) => {
+        const delivery = statusById.get(message.studentId);
+        return {
+          campaign_id: campaign.id,
+          student_id: message.studentId,
+          student_name: message.studentName,
+          channel,
+          recipient_contact: channel === 'telegram'
+            ? selectedStudents.find((student) => student.id === message.studentId)?.telegram_chat_id || 'Missing Telegram Chat ID'
+            : message.contact,
+          rendered_message: message.renderedText,
+          status: delivery?.status ?? 'failed',
+          error_message: delivery?.error ?? null,
+          idempotency_key: `${campaign.id}_${message.studentId}_${channel}`,
+          sent_at: new Date().toISOString(),
+        };
+      });
+
+      const { error: logsError } = await supabase
+        .from('notification_logs')
+        .upsert(logs, { onConflict: 'idempotency_key' });
+      if (logsError) throw logsError;
+
+      await loadData(user?.id ?? '');
+
+      const sentCount = deliveredStatuses.filter((result) => result.status === 'sent').length;
+      const failedCount = deliveredStatuses.length - sentCount;
+      setToastNotification({
+        type: failedCount > 0 ? 'warning' : 'success',
+        message: channel === 'telegram'
+          ? `Sent to ${sentCount} via Telegram, ${failedCount} skipped/failed`
+          : `SMS / Demo: ${sentCount} simulated, ${failedCount} failed`,
+      });
+      setWarningMessage(null);
+      window.setTimeout(() => handleScrollTo('history-section'), 150);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to send announcement.';
+      setDataError(message);
+      setToastNotification({ type: 'warning', message });
+    }
   };
 
   const handleClearHistory = () => {
@@ -561,6 +654,8 @@ export const App: React.FC = () => {
                   setWarningMessage={setWarningMessage}
                   lang={lang}
                   userRole={profile.role}
+                  channel={channel}
+                  onChannelChange={setChannel}
                 />
               </section>
             </div>

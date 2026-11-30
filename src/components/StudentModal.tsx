@@ -22,6 +22,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
   const [grade, setGrade] = useState<GradeType>(10);
   const [track, setTrack] = useState<TrackType>('გაცვლითი პროგრამები');
   const [contact, setContact] = useState('');
+  const [telegramChatId, setTelegramChatId] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   if (!isOpen) return null;
@@ -60,6 +61,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
       grade,
       track,
       contact: contact.trim(),
+      telegram_chat_id: telegramChatId.trim() || undefined,
     });
 
     // Reset form
@@ -68,6 +70,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({
     setGrade(10);
     setTrack('გაცვლითი პროგრამები');
     setContact('');
+    setTelegramChatId('');
     setErrors({});
     onClose();
   };
@@ -199,6 +202,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({
               </p>
             )}
           </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                {lang === 'ka' ? 'Telegram Chat ID' : 'Telegram Chat ID'} <span className="text-slate-400">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={telegramChatId}
+                onChange={(e) => setTelegramChatId(e.target.value)}
+                placeholder="123456789"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500"
+              />
+            </div>
 
           {/* Action buttons */}
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
