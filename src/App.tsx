@@ -535,15 +535,51 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleClearHistory = () => {
+  const handleClearHistory = async () => {
     if (window.confirm(t.clearHistoryConfirm)) {
+      const { error: logsError } = await supabase
+        .from('notification_logs')
+        .delete()
+        .neq('id', '00000000-0000-0000-0000-000000000000');
+      if (logsError) {
+        setToastNotification({ type: 'warning', message: logsError.message });
+        return;
+      }
+
+      const { error: campaignsError } = await supabase
+        .from('campaigns')
+        .delete()
+        .neq('id', '00000000-0000-0000-0000-000000000000');
+      if (campaignsError) {
+        setToastNotification({ type: 'warning', message: campaignsError.message });
+        return;
+      }
+
       setCampaigns([]);
       setNotificationLogs([]);
       setToastNotification({ type: 'success', message: t.historyCleared });
     }
   };
 
-  const handleDeleteHistoryItem = (id: string) => {
+  const handleDeleteHistoryItem = async (id: string) => {
+    const { error: logsError } = await supabase
+      .from('notification_logs')
+      .delete()
+      .eq('campaign_id', id);
+    if (logsError) {
+      setToastNotification({ type: 'warning', message: logsError.message });
+      return;
+    }
+
+    const { error: campaignError } = await supabase
+      .from('campaigns')
+      .delete()
+      .eq('id', id);
+    if (campaignError) {
+      setToastNotification({ type: 'warning', message: campaignError.message });
+      return;
+    }
+
     setCampaigns((prev) => prev.filter((item) => item.id !== id));
     setNotificationLogs((prev) => prev.filter((item) => item.campaign_id !== id));
     setToastNotification({ type: 'success', message: t.historyItemDeleted });
